@@ -41,12 +41,19 @@ exports.handler = async function (event) {
   // ── Fetch the page ────────────────────────────────────────────────────────
   let rawHtml = "";
   let imageUrl = "";
+  let fetchError = "";
   try {
     const result = await fetchUrl(url);
     rawHtml = result.html;
     imageUrl = result.image;
   } catch (err) {
     rawHtml = "";
+    fetchError = err.message;
+  }
+
+  // Page could not be read: save the link only. Never ask the AI to guess a recipe.
+  if (!rawHtml) {
+    return { statusCode: 200, headers, body: JSON.stringify(linkOnly(url, fetchError || "empty page")) };
   }
 
   // ── Approach 1: JSON-LD structured data ───────────────────────────────────
@@ -252,7 +259,10 @@ For tags, only pick from these values:
 
 Only include tags that genuinely apply. Empty arrays are fine.
 
-${content ? "Content:\n" + content : "Note: page could not be fetched. Use the URL to infer what you can."}`;
+Use only what is in the content below. Never invent, guess or fill in ingredients, instructions, times or servings. If something is not in the content, leave it as "" or []. If the content is a login, subscription or error page with no recipe, leave everything except the title empty.
+
+Content:
+${content}`;
 }
 
 // ── Parse Claude JSON response ────────────────────────────────────────────────
@@ -365,6 +375,16 @@ function callModel(model, prompt) {
     req.write(body);
     req.end();
   });
+}
+
+// ── Link-only result when a page can't be read ────────────────────────────────
+function linkOnly(url, reason) {
+  return {
+    success: true, image: "", title: urlToTitle(url), description: "", servings: "",
+    prepTime: "", cookTime: "", totalTime: "", difficulty: "", ingredients: [], instructions: [],
+    notes: `This website would not let the app read the page (${reason}). Only the link was saved. Use Complete Manually to add the recipe.`,
+    tags: { methods: [], proteins: [], cuisines: [], diets: [], mainIngredients: [], types: [] }
+  };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
