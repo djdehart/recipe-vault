@@ -68,6 +68,15 @@ body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;font
 .tm{background:#dbeafe;color:#1e40af}.tp{background:#fee2e2;color:#991b1b}.tc{background:#dcfce7;color:#166534}
 .td{background:#f3e8ff;color:#6b21a8}.ti{background:#fef3c7;color:#92400e}.tt{background:#e0f2fe;color:#0369a1}
 .card-meta{display:flex;gap:10px;font-size:11px;color:var(--text3);margin-top:auto;padding-top:6px;border-top:1px solid var(--surface2)}
+.card-heart{position:absolute;top:6px;left:6px;width:34px;height:34px;border:none;border-radius:50%;background:rgba(255,255,255,.88);font-size:17px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;z-index:2}
+.card-made{position:absolute;bottom:7px;left:7px;font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;background:#dcfce7;color:#166534;z-index:2}
+.flag-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.flag-btn{padding:8px 14px;border-radius:20px;border:1.5px solid var(--border);background:transparent;color:var(--text2);font-family:'Outfit',sans-serif;font-size:13px;font-weight:500;cursor:pointer}
+.flag-btn.fav-on{background:#fee2e2;border-color:#fca5a5;color:#991b1b}.flag-btn.made-on{background:#dcfce7;border-color:#86efac;color:#166534}
+.tag-editor{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.tag-editor .filter-label{margin:10px 0 6px}.tag-editor .filter-label:first-of-type{margin-top:0}
+.tag-editor .chips{gap:6px}.tag-editor .chip{font-size:13px;padding:6px 12px;background:var(--surface)}.tag-editor .chip.on{background:var(--accent)}
+.tag-editor .chip-add{border-style:dashed}
 .empty{text-align:center;padding:70px 30px;color:var(--text3);grid-column:1/-1}
 .empty-icon{font-size:50px;margin-bottom:12px;opacity:.3}
 .empty h3{font-family:'Lora',serif;font-size:20px;color:var(--text2);margin-bottom:8px}
@@ -169,6 +178,7 @@ body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;font
       <span class="search-icon">🔍</span>
       <input type="text" id="searchInput" placeholder="Search recipes…" oninput="applyFilters()">
     </div>
+    <div class="filter-section"><div class="filter-label">My Recipes</div><div class="chips" id="f-flags"></div></div>
     <div class="filter-section"><div class="filter-label">Cooking Method</div><div class="chips" id="f-methods"></div></div>
     <div class="filter-section"><div class="filter-label">Protein / Type</div><div class="chips" id="f-proteins"></div></div>
     <div class="filter-section"><div class="filter-label">Cuisine</div><div class="chips" id="f-cuisines"></div></div>
@@ -296,7 +306,7 @@ body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;font
 
 <script>
 let recipes=[];
-let filters={methods:null,proteins:null,cuisines:null,diets:null,mainIngredients:null,types:null,websites:null};
+let filters={methods:null,proteins:null,cuisines:null,diets:null,mainIngredients:null,types:null,websites:null,favorite:null,made:null};
 let currentDetailId=null;
 let commentSaveTimer=null;
 
@@ -397,6 +407,8 @@ function render(){buildChips();applyFilters();const c=recipes.length;document.ge
 function applyFilters(){
   const q=document.getElementById('searchInput').value.toLowerCase().trim();
   const filtered=recipes.filter(r=>{
+    if(filters.favorite&&!r.favorite)return false;
+    if(filters.made&&(filters.made==='yes')!==!!r.made)return false;
     if(filters.methods&&!(r.tags?.methods||[]).includes(filters.methods))return false;
     if(filters.proteins&&!(r.tags?.proteins||[]).includes(filters.proteins))return false;
     if(filters.cuisines&&!(r.tags?.cuisines||[]).includes(filters.cuisines))return false;
@@ -446,7 +458,7 @@ function cardHTML(r){
   const pill=status==='processing'?`<span class="card-pill pill-proc">Processing…</span>`:status==='error'?`<span class="card-pill pill-err">Failed</span>`:status==='partial'?`<span class="card-pill pill-partial">Partial</span>`:'';
   const domain=domainOf(r.url);
   const meta=[r.totalTime?`<span>⏱ ${e(r.totalTime)}</span>`:'',r.servings?`<span>👥 ${e(r.servings)}</span>`:''].filter(Boolean).join('');
-  return`<div class="card" data-id="${r.id}" onclick="openDetail('${r.id}')"><div class="card-img">${img}${pill}</div><div class="card-body"><div class="card-title">${e(r.title||'Untitled Recipe')}</div>${domain?`<div class="card-domain">🔗 ${e(domain)}</div>`:''} ${tags?`<div class="card-tags">${tags}</div>`:''} ${meta?`<div class="card-meta">${meta}</div>`:''}</div></div>`;
+  return`<div class="card" data-id="${r.id}" onclick="openDetail('${r.id}')"><div class="card-img">${img}${pill}<button class="card-heart" aria-label="Favorite" onclick="event.stopPropagation();toggleFlag('${r.id}','favorite')">${r.favorite?'❤️':'🤍'}</button>${r.made?'<span class="card-made">✓ Made</span>':''}</div><div class="card-body"><div class="card-title">${e(r.title||'Untitled Recipe')}</div>${domain?`<div class="card-domain">🔗 ${e(domain)}</div>`:''} ${tags?`<div class="card-tags">${tags}</div>`:''} ${meta?`<div class="card-meta">${meta}</div>`:''}</div></div>`;
 }
 
 function buildChips(){
@@ -455,6 +467,7 @@ function buildChips(){
     const el=document.getElementById('f-'+key);
     if(el)el.innerHTML=vals.map(v=>`<button class="chip ${filters[key]===v?'on':''}" onclick="toggleFilter('${key}','${v.replace(/'/g,"\\'")}')">${e(v)}</button>`).join('');
   });
+  document.getElementById('f-flags').innerHTML=[['favorite','yes','❤️ Favorites'],['made','yes','✓ Made'],['made','no','Not made yet']].map(([k,v,label])=>`<button class="chip ${filters[k]===v?'on':''}" onclick="toggleFilter('${k}','${v}')">${label}</button>`).join('');
   const domains=[...new Set(recipes.map(r=>domainOf(r.url)).filter(Boolean))].sort();
   const wel=document.getElementById('f-websites');
   if(wel)wel.innerHTML=domains.map(d=>`<button class="chip ${filters.websites===d?'on':''}" onclick="toggleFilter('websites','${d.replace(/'/g,"\\'")}')">${e(d)}</button>`).join('');
@@ -467,7 +480,7 @@ function closeAdd(){
   document.getElementById('addOverlay').classList.add('hidden');
   ['singleUrl','pasteUrl','pasteText','bulkText','manualTitle','manualUrl','manualIngredients','manualInstructions','manualNotes'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const mt=document.getElementById('manualType');if(mt)mt.value='';
-  document.getElementById('pasteMsg').textContent='';pasteTargetId=null;
+  document.getElementById('pasteMsg').textContent='';pasteTargetId=null;manualTargetId=null;
   document.getElementById('bulkQueueWrap').style.display='none';
   document.getElementById('importQueueWrap').style.display='none';
 }
@@ -478,7 +491,7 @@ function switchTab(name,btn){
   document.getElementById('pane-'+name).classList.add('on');
 }
 
-function openDetail(id){currentDetailId=id;renderDetail(id);document.getElementById('detailOverlay').classList.remove('hidden');}
+function openDetail(id){currentDetailId=id;tagEditId=null;renderDetail(id);document.getElementById('detailOverlay').classList.remove('hidden');}
 function closeDetail(){document.getElementById('detailOverlay').classList.add('hidden');currentDetailId=null;}
 
 // ── IMAGE HANDLING ────────────────────────────────────────────────────────────
@@ -568,6 +581,78 @@ async function saveComment(id){
   }
 }
 
+// ── FAVORITE / MADE / TAG EDITING ─────────────────────────────────────────────
+
+let tagEditId=null;
+const TAG_GROUPS=[
+  ['types','Recipe Type',['main dish','side dish','appetizer','dessert','beverage','cocktail','smoothie','soup','salad','breakfast','snack','sauce']],
+  ['methods','Cooking Method',['slow cooker','instant pot','grill','stovetop','oven','air fryer','no-cook','smoker','pressure cooker']],
+  ['proteins','Protein / Type',['chicken','beef','pork','lamb','seafood','fish','shrimp','tofu','eggs','turkey','vegetarian','vegan']],
+  ['cuisines','Cuisine',['Italian','Mexican','Asian','American','Mediterranean','Indian','French','Thai','Chinese','Japanese','Greek','Middle Eastern']],
+  ['diets','Diet / Style',['gluten-free','dairy-free','low-carb','keto','paleo','vegetarian','vegan','whole30']],
+  ['mainIngredients','Main Ingredient',['pasta','rice','potatoes','beans','mushrooms','tomatoes','cheese','bread','lentils','corn','zucchini']]
+];
+
+// Redraw the open recipe without losing a comment that is still being typed
+function refreshDetail(id){
+  if(currentDetailId!==id)return;
+  const ta=document.getElementById('dans-comments-ta'),r=recipes.find(x=>x.id===id);
+  if(ta&&r)r.danComments=ta.value;
+  renderDetail(id);
+}
+
+async function toggleFlag(id,flag){
+  const r=recipes.find(x=>x.id===id);if(!r)return;
+  r[flag]=!r[flag];
+  refreshDetail(id);
+  const card=document.getElementById('grid').querySelector(`[data-id="${id}"]`);
+  if(filters[flag]||!card)render();
+  else if(flag==='favorite')card.querySelector('.card-heart').textContent=r.favorite?'❤️':'🤍';
+  else{const b=card.querySelector('.card-made');if(b)b.remove();if(r.made)card.querySelector('.card-img').insertAdjacentHTML('beforeend','<span class="card-made">✓ Made</span>');}
+  try{await save();}catch{toast('Could not save that change','error');}
+}
+
+function tagOptions(key,r){
+  const std=TAG_GROUPS.find(g=>g[0]===key)[2];
+  const used=[...new Set([...recipes.flatMap(x=>x.tags?.[key]||[]),...(r.tags?.[key]||[])])].filter(t=>!std.includes(t)).sort();
+  return[...std,...used];
+}
+
+function tagEditorHTML(r){
+  return`<div class="tag-editor">${TAG_GROUPS.map(([key,label])=>`<div class="filter-label">${label}</div><div class="chips">${tagOptions(key,r).map(t=>`<button class="chip ${(r.tags?.[key]||[]).includes(t)?'on':''}" data-key="${key}" data-tag="${e(t)}" onclick="toggleTag('${r.id}',this.dataset.key,this.dataset.tag)">${e(t)}</button>`).join('')}<button class="chip chip-add" onclick="addCustomTag('${r.id}','${key}')">＋ New</button></div>`).join('')}</div>`;
+}
+
+function toggleTagEditor(id){tagEditId=tagEditId===id?null:id;refreshDetail(id);}
+
+async function toggleTag(id,key,tag){
+  const r=recipes.find(x=>x.id===id);if(!r)return;
+  r.tags=r.tags||{};
+  const cur=r.tags[key]||[];
+  r.tags[key]=cur.includes(tag)?cur.filter(t=>t!==tag):[...cur,tag];
+  r.tagsEdited=true;
+  refreshDetail(id);render();
+  try{await save();}catch{toast('Could not save that change','error');}
+}
+
+function addCustomTag(id,key){
+  const r=recipes.find(x=>x.id===id);if(!r)return;
+  const label=TAG_GROUPS.find(g=>g[0]===key)[1];
+  const input=prompt(`New ${label} tag:`);
+  const tag=(input||'').replace(/["<>&\\]/g,'').replace(/\s+/g,' ').trim().slice(0,30);
+  if(!tag)return;
+  const match=tagOptions(key,r).find(t=>t.toLowerCase()===tag.toLowerCase())||tag;
+  if((r.tags?.[key]||[]).includes(match)){toast('That tag is already on this recipe');return;}
+  return toggleTag(id,key,match);
+}
+
+// Dan's own choices always survive a retry, re-paste or manual edit
+function keepMine(recipe,old){
+  if(!old)return recipe;
+  recipe.favorite=!!old.favorite;recipe.made=!!old.made;
+  if(old.tagsEdited){recipe.tags=old.tags;recipe.tagsEdited=true;}
+  return recipe;
+}
+
 // ── DETAIL RENDER ─────────────────────────────────────────────────────────────
 
 function renderDetail(id){
@@ -609,7 +694,9 @@ function renderDetail(id){
 
   document.getElementById('detailBody').innerHTML=`
     ${meta?`<div class="detail-meta">${meta}</div>`:''}
-    ${allTags?`<div class="detail-tags">${allTags}</div>`:''}
+    ${status==='processing'?'':`<div class="flag-row"><button class="flag-btn ${r.favorite?'fav-on':''}" id="favBtn" onclick="toggleFlag('${id}','favorite')">${r.favorite?'❤️ Favorite':'🤍 Favorite'}</button><button class="flag-btn ${r.made?'made-on':''}" id="madeBtn" onclick="toggleFlag('${id}','made')">${r.made?'✓ Made':'○ Mark as made'}</button></div>`}
+    <div class="detail-tags" style="align-items:center">${allTags}${status==='processing'?'':`<button class="btn btn-ghost btn-sm" id="editTagsBtn" onclick="toggleTagEditor('${id}')">${tagEditId===id?'✓ Done':allTags?'🏷 Edit tags':'🏷 Add tags'}</button>`}</div>
+    ${tagEditId===id?tagEditorHTML(r):''}
     ${r.description?`<p style="font-size:14px;color:var(--text2);margin-bottom:10px;line-height:1.6;font-style:italic">${e(r.description)}</p>`:''}
     ${domain&&r.url?`<div class="detail-source">Source: <a href="${e(r.url)}" target="_blank" rel="noopener">${e(domain)} ↗</a> <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="editLink('${id}')">Edit link</button></div>`:`<div class="detail-source"><button class="btn btn-ghost btn-sm" onclick="editLink('${id}')">🔗 Add link</button></div>`}
     ${statusBox}
@@ -691,7 +778,7 @@ async function processImport(){const urls=JSON.parse(document.getElementById('im
 
 // ── PASTE RECIPE (text copied from a page the app can't read) ─────────────────
 
-let pasteTargetId=null,pasteBusy=false;
+let pasteTargetId=null,pasteBusy=false,manualTargetId=null;
 
 function openPasteFor(id){
   const r=recipes.find(x=>x.id===id);if(!r)return;
@@ -738,6 +825,7 @@ async function savePasted(){
     if(!d.success)throw new Error(d.error||'unknown error');
     if(!d.ingredients?.length&&!d.instructions?.length)throw new Error('no ingredients or steps were found in that text');
     const recipe={id:old?old.id:genId(),url:url||old?.url||'',image:old?.image||'',hasImage:old?.hasImage||false,title:d.title||old?.title||'Untitled Recipe',description:d.description||'',servings:d.servings||'',prepTime:d.prepTime||'',cookTime:d.cookTime||'',totalTime:d.totalTime||'',difficulty:d.difficulty||'',ingredients:d.ingredients||[],instructions:d.instructions||[],notes:d.notes||'',danComments:old?.danComments||'',tags:{methods:[],proteins:[],cuisines:[],diets:[],mainIngredients:[],types:[],...(d.tags||{})},addedAt:old?.addedAt||new Date().toISOString(),status:'done',manual:true};
+    keepMine(recipe,old);
     const idx=recipes.findIndex(r=>r.id===recipe.id);
     if(idx!==-1)recipes[idx]=recipe;else recipes.unshift(recipe);
     await save();render();closeAdd();toast('Recipe saved! ✓','success');openDetail(recipe.id);
@@ -754,14 +842,18 @@ async function saveManual(){
   const ingredients=document.getElementById('manualIngredients').value.trim().split('\n').map(s=>s.trim()).filter(Boolean);
   const instructions=document.getElementById('manualInstructions').value.trim().split('\n').map(s=>s.trim()).filter(Boolean);
   const notes=document.getElementById('manualNotes').value.trim();
+  const targetId=manualTargetId;
   closeAdd();toast('Saving and tagging…');
   let tags={methods:[],proteins:[],cuisines:[],diets:[],mainIngredients:[],types:type?[type]:[]};
   try{
     const res=await fetch('/api/fetch-recipe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:url||null,manualText:`Title: ${title}\nIngredients: ${ingredients.join(', ')}\nInstructions: ${instructions.join('. ')}`,manual:true})});
     if(res.ok){const data=await res.json();if(data.tags){tags={...tags,...data.tags};if(type)tags.types=[type,...(tags.types||[]).filter(t=>t!==type)];}}
   }catch{}
-  const recipe={id:genId(),url:url||'',image:'',hasImage:false,title,description:'',servings:'',prepTime:'',cookTime:'',totalTime:'',difficulty:'',ingredients,instructions,notes,danComments:'',tags,addedAt:new Date().toISOString(),status:'done',manual:true};
-  recipes.unshift(recipe);await save();render();toast('Recipe saved! ✓','success');
+  const old=recipes.find(r=>r.id===targetId);
+  const recipe={id:old?old.id:genId(),url:url||'',image:old?.image||'',hasImage:old?.hasImage||false,title,description:'',servings:'',prepTime:'',cookTime:'',totalTime:'',difficulty:'',ingredients,instructions,notes,danComments:old?.danComments||'',tags,addedAt:old?.addedAt||new Date().toISOString(),status:'done',manual:true};
+  keepMine(recipe,old);
+  const at=recipes.findIndex(r=>r.id===recipe.id);
+  if(at!==-1)recipes[at]=recipe;else recipes.unshift(recipe);await save();render();toast('Recipe saved! ✓','success');
 }
 
 async function processUrls(urls){
@@ -803,7 +895,7 @@ async function openManualFor(id){
     document.getElementById('manualIngredients').value=(r.ingredients||[]).join('\n');
     document.getElementById('manualInstructions').value=(r.instructions||[]).join('\n');
     document.getElementById('manualNotes').value=r.notes||'';
-    recipes=recipes.filter(x=>x.id!==id);await save();
+    manualTargetId=id; // the card stays until the form is saved
   }
 }
 
@@ -817,6 +909,7 @@ async function retryRecipe(id){
     updated.id=id;
     updated.danComments=r.danComments||'';
     updated.hasImage=r.hasImage||false;
+    keepMine(updated,r);
     const i2=recipes.findIndex(x=>x.id===id);
     if(i2!==-1){recipes[i2]=updated;await save();render();}
     toast('Recipe updated! ✓','success');
@@ -891,7 +984,7 @@ async function importData(evt){
       let added=0;
       let imagesRestored=0;
       for(const r of (data.recipes||[])){
-        const existing=recipes.find(x=>x.id===r.id||x.url===r.url);
+        const existing=recipes.find(x=>x.id===r.id||(r.url&&x.url===r.url));
         if(existing){
           // Recipe already exists — restore image if present
           if(r.imageData){
@@ -960,7 +1053,7 @@ async function processPasteRestore(){
     let added=0;
     let imagesRestored=0;
     for(const r of data.recipes){
-      const existing=recipes.find(x=>x.id===r.id||x.url===r.url);
+      const existing=recipes.find(x=>x.id===r.id||(r.url&&x.url===r.url));
       if(existing){
         if(r.imageData){
           try{await idbSave(existing.id,r.imageData);existing.hasImage=true;imagesRestored++;}catch{}
