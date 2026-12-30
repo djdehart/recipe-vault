@@ -382,7 +382,7 @@ function linkOnly(url, reason) {
   return {
     success: true, image: "", title: urlToTitle(url), description: "", servings: "",
     prepTime: "", cookTime: "", totalTime: "", difficulty: "", ingredients: [], instructions: [],
-    notes: `This website would not let the app read the page (${reason}). Only the link was saved. Use Complete Manually to add the recipe.`,
+    notes: `This website would not let the app read the page (${reason}). Only the link was saved. Tap Paste Recipe to add the rest.`,
     tags: { methods: [], proteins: [], cuisines: [], diets: [], mainIngredients: [], types: [] }
   };
 }
