@@ -611,7 +611,7 @@ function renderDetail(id){
     ${meta?`<div class="detail-meta">${meta}</div>`:''}
     ${allTags?`<div class="detail-tags">${allTags}</div>`:''}
     ${r.description?`<p style="font-size:14px;color:var(--text2);margin-bottom:10px;line-height:1.6;font-style:italic">${e(r.description)}</p>`:''}
-    ${domain&&r.url?`<div class="detail-source">Source: <a href="${e(r.url)}" target="_blank" rel="noopener">${e(domain)} ↗</a></div>`:''}
+    ${domain&&r.url?`<div class="detail-source">Source: <a href="${e(r.url)}" target="_blank" rel="noopener">${e(domain)} ↗</a> <button class="btn btn-ghost btn-sm" style="margin-left:6px" onclick="editLink('${id}')">Edit link</button></div>`:`<div class="detail-source"><button class="btn btn-ghost btn-sm" onclick="editLink('${id}')">🔗 Add link</button></div>`}
     ${statusBox}
     ${status==='processing'?`<div style="text-align:center;padding:30px;color:var(--text3)">⏳ Fetching recipe data…</div>`:''}
     ${r.ingredients?.length?`<div class="section-gap"><div class="section-title">🧂 Ingredients</div><ul class="ing-list">${r.ingredients.map(i=>`<li><span class="ing-dot">•</span>${e(i)}</li>`).join('')}</ul></div>`:''}
@@ -704,6 +704,19 @@ function openPasteFor(id){
 function sameUrl(a,b){
   const n=u=>{try{const x=new URL(u);return x.hostname.replace('www.','')+x.pathname.replace(/\/+$/,'');}catch{return'';}};
   return !!n(a)&&n(a)===n(b);
+}
+
+// Add or change the source link on a saved recipe
+async function editLink(id){
+  const r=recipes.find(x=>x.id===id);if(!r)return;
+  const input=prompt('Paste the recipe link:',r.url||'');
+  if(input===null)return;
+  const url=input.trim();
+  if(!url||url===r.url)return;
+  if(!/^https?:\/\/[^\s]+\.[^\s]+$/.test(url)){toast('That link should start with https://','error');return;}
+  const dup=recipes.find(x=>x.id!==id&&sameUrl(x.url,url));
+  if(dup&&!confirm(`"${dup.title}" already uses this link. Add it here too?`))return;
+  r.url=url;await save();render();renderDetail(id);toast('Link saved ✓','success');
 }
 
 async function savePasted(){
