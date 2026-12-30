@@ -202,14 +202,22 @@ body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;font
     <div class="modal-body">
       <div class="tabs">
         <button class="tab on" onclick="switchTab('single',this)">Single URL</button>
+        <button class="tab" id="tabPaste" onclick="switchTab('paste',this)">Paste Recipe</button>
         <button class="tab" onclick="switchTab('bulk',this)">Paste Multiple</button>
         <button class="tab" onclick="switchTab('import',this)">Bookmarks File</button>
-        <button class="tab" onclick="switchTab('manual',this)">Manual Entry</button>
+        <button class="tab" id="tabManual" onclick="switchTab('manual',this)">Manual Entry</button>
       </div>
       <div class="tab-pane on" id="pane-single">
         <div class="frow"><label>Recipe URL</label><input type="url" id="singleUrl" placeholder="https://www.allrecipes.com/recipe/…" onkeydown="if(event.key==='Enter')addSingle()"></div>
         <p class="hint">📋 On your iPad: find a recipe in Safari → Share → Copy Link → paste here.</p><br>
         <button class="btn btn-primary" style="width:100%" onclick="addSingle()">Fetch &amp; Save Recipe</button>
+      </div>
+      <div class="tab-pane" id="pane-paste">
+        <p class="hint" style="margin-bottom:14px">For sites the app can't read (NYT Cooking, Food &amp; Wine, etc.) — open the recipe in Safari, select and copy the text, then paste it here. Extra text around the recipe is fine.</p>
+        <div class="frow"><label>Recipe link (optional)</label><input type="url" id="pasteUrl" placeholder="https://cooking.nytimes.com/recipes/…"></div>
+        <div class="frow"><label>Recipe text</label><textarea id="pasteText" style="min-height:180px" placeholder="Paste the copied recipe here"></textarea></div>
+        <button class="btn btn-primary" style="width:100%" id="pasteBtn" onclick="savePasted()">✨ Save Pasted Recipe</button>
+        <p class="hint" id="pasteMsg" style="margin-top:10px;color:#b3261e"></p>
       </div>
       <div class="tab-pane" id="pane-bulk">
         <div class="frow"><label>Paste URLs — one per line (or paste your whole Notes text)</label><textarea id="bulkText" placeholder="https://www.seriouseats.com/recipe-1&#10;Messy text is fine — only valid URLs will be picked up."></textarea></div>
@@ -457,8 +465,9 @@ function clearFilters(){Object.keys(filters).forEach(k=>filters[k]=null);documen
 function openAdd(){document.getElementById('addOverlay').classList.remove('hidden');}
 function closeAdd(){
   document.getElementById('addOverlay').classList.add('hidden');
-  ['singleUrl','bulkText','manualTitle','manualUrl','manualIngredients','manualInstructions','manualNotes'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['singleUrl','pasteUrl','pasteText','bulkText','manualTitle','manualUrl','manualIngredients','manualInstructions','manualNotes'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   const mt=document.getElementById('manualType');if(mt)mt.value='';
+  document.getElementById('pasteMsg').textContent='';pasteTargetId=null;
   document.getElementById('bulkQueueWrap').style.display='none';
   document.getElementById('importQueueWrap').style.display='none';
 }
@@ -595,8 +604,8 @@ function renderDetail(id){
   const domain=domainOf(r.url);
 
   let statusBox='';
-  if(status==='error'){statusBox=`<div class="status-box status-box-err"><span>⚠️ Could not fetch this recipe automatically.</span><div class="status-actions"><button class="btn btn-ghost btn-sm" onclick="retryRecipe('${id}')">🔄 Retry</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openManualFor('${id}')">✏️ Enter Manually</button></div></div>`;}
-  else if(status==='partial'){statusBox=`<div class="status-box status-box-partial"><span>⚠️ Partially fetched — missing ingredients or instructions.</span><div class="status-actions"><button class="btn btn-ghost btn-sm" onclick="retryRecipe('${id}')">🔄 Retry</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openManualFor('${id}')">✏️ Complete Manually</button></div></div>`;}
+  if(status==='error'){statusBox=`<div class="status-box status-box-err"><span>⚠️ Could not fetch this recipe automatically.</span><div class="status-actions"><button class="btn btn-ghost btn-sm" onclick="retryRecipe('${id}')">🔄 Retry</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openPasteFor('${id}')">📋 Paste Recipe</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openManualFor('${id}')">✏️ Enter Manually</button></div></div>`;}
+  else if(status==='partial'){statusBox=`<div class="status-box status-box-partial"><span>⚠️ Partially fetched — missing ingredients or instructions.</span><div class="status-actions"><button class="btn btn-ghost btn-sm" onclick="retryRecipe('${id}')">🔄 Retry</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openPasteFor('${id}')">📋 Paste Recipe</button><button class="btn btn-ghost btn-sm" onclick="closeDetail();openManualFor('${id}')">✏️ Complete Manually</button></div></div>`;}
 
   document.getElementById('detailBody').innerHTML=`
     ${meta?`<div class="detail-meta">${meta}</div>`:''}
@@ -680,6 +689,50 @@ function handleBmFile(e){
 
 async function processImport(){const urls=JSON.parse(document.getElementById('importFetchBtn').dataset.urls||'[]');closeAdd();await processUrls(urls);}
 
+// ── PASTE RECIPE (text copied from a page the app can't read) ─────────────────
+
+let pasteTargetId=null,pasteBusy=false;
+
+function openPasteFor(id){
+  const r=recipes.find(x=>x.id===id);if(!r)return;
+  openAdd();switchTab('paste',document.getElementById('tabPaste'));
+  document.getElementById('pasteUrl').value=r.url||'';
+  pasteTargetId=id;
+}
+
+// Same page even if the link has tracking extras such as ?smid=…
+function sameUrl(a,b){
+  const n=u=>{try{const x=new URL(u);return x.hostname.replace('www.','')+x.pathname.replace(/\/+$/,'');}catch{return'';}};
+  return !!n(a)&&n(a)===n(b);
+}
+
+async function savePasted(){
+  if(pasteBusy)return;
+  const msg=document.getElementById('pasteMsg'),btn=document.getElementById('pasteBtn');
+  const text=document.getElementById('pasteText').value.trim();
+  let url=document.getElementById('pasteUrl').value.trim();
+  msg.textContent='';
+  if(url&&!/^https?:\/\//.test(url)){msg.textContent='That link doesn\'t look right. It should start with https://';return;}
+  if(text.length<60){msg.textContent='Please paste the recipe text (ingredients and steps), not just the link.';return;}
+  // Fill in the card this was opened from, or one already saved with the same link
+  const old=recipes.find(r=>r.id===pasteTargetId)||(url&&recipes.find(r=>sameUrl(r.url,url)));
+  if(old&&computeStatus(old)==='done'&&!confirm(`"${old.title}" is already in your vault. Replace its details with this pasted version? Your photo and comments will be kept.`))return;
+  pasteBusy=true;btn.disabled=true;btn.textContent='⏳ Reading your recipe…';
+  try{
+    const res=await fetch('https://recipevaultdan.netlify.app/.netlify/functions/fetch-recipe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,manualText:text,manual:true})});
+    if(!res.ok)throw new Error('server error '+res.status);
+    const d=await res.json();
+    if(!d.success)throw new Error(d.error||'unknown error');
+    if(!d.ingredients?.length&&!d.instructions?.length)throw new Error('no ingredients or steps were found in that text');
+    const recipe={id:old?old.id:genId(),url:url||old?.url||'',image:old?.image||'',hasImage:old?.hasImage||false,title:d.title||old?.title||'Untitled Recipe',description:d.description||'',servings:d.servings||'',prepTime:d.prepTime||'',cookTime:d.cookTime||'',totalTime:d.totalTime||'',difficulty:d.difficulty||'',ingredients:d.ingredients||[],instructions:d.instructions||[],notes:d.notes||'',danComments:old?.danComments||'',tags:{methods:[],proteins:[],cuisines:[],diets:[],mainIngredients:[],types:[],...(d.tags||{})},addedAt:old?.addedAt||new Date().toISOString(),status:'done',manual:true};
+    const idx=recipes.findIndex(r=>r.id===recipe.id);
+    if(idx!==-1)recipes[idx]=recipe;else recipes.unshift(recipe);
+    await save();render();closeAdd();toast('Recipe saved! ✓','success');openDetail(recipe.id);
+  }catch(err){
+    msg.textContent=`Not saved: ${err.message}. Your text is still here, so you can try again.`;
+  }finally{pasteBusy=false;btn.disabled=false;btn.textContent='✨ Save Pasted Recipe';}
+}
+
 async function saveManual(){
   const title=document.getElementById('manualTitle').value.trim();
   if(!title){toast('Please enter a title','error');return;}
@@ -730,8 +783,7 @@ async function processUrls(urls){
 async function openManualFor(id){
   const r=recipes.find(x=>x.id===id);
   openAdd();
-  const tabs=document.querySelectorAll('.tab');
-  switchTab('manual',tabs[3]);
+  switchTab('manual',document.getElementById('tabManual'));
   if(r){
     document.getElementById('manualTitle').value=r.title||'';
     document.getElementById('manualUrl').value=r.url||'';

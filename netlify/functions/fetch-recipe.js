@@ -26,7 +26,7 @@ exports.handler = async function (event) {
   // ── Manual entry path ─────────────────────────────────────────────────────
   if (manual && manualText) {
     try {
-      const aiResponse = await callClaude(buildPrompt(url || "", "", manualText));
+      const aiResponse = await callClaude(buildPrompt(url || "", "", String(manualText).slice(0, 60000)));
       let parsed = parseJSON(aiResponse);
       return { statusCode: 200, headers, body: JSON.stringify({ success: true, image: "", ...parsed }) };
     } catch (err) {
@@ -259,7 +259,7 @@ For tags, only pick from these values:
 
 Only include tags that genuinely apply. Empty arrays are fine.
 
-Use only what is in the content below. Never invent, guess or fill in ingredients, instructions, times or servings. If something is not in the content, leave it as "" or []. If the content is a login, subscription or error page with no recipe, leave everything except the title empty.
+Use only what is in the content below. Never invent, guess or fill in ingredients, instructions, times or servings. If something is not in the content, leave it as "" or []. If the content is a login, subscription or error page with no recipe, leave everything except the title empty. Copy ingredient amounts and steps as written, and ignore ads, menus, reader comments and other recipes.
 
 Content:
 ${content}`;
@@ -333,7 +333,7 @@ function callModel(model, prompt) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({
       model,
-      max_tokens: 4000,
+      max_tokens: 6000,
       thinking: { type: "disabled" }, // newer models "think" by default, which is slower and uses up max_tokens
       messages: [{ role: "user", content: prompt }]
     });
