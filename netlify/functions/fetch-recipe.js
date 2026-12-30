@@ -301,11 +301,30 @@ function fetchUrl(url, redirectCount = 0) {
 }
 
 // ── Call Claude API ───────────────────────────────────────────────────────────
-function callClaude(prompt) {
+// Models are tried in order. If Anthropic retires the first one, the next takes over.
+// Retirement dates: https://platform.claude.com/docs/en/about-claude/model-deprecations
+const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5"];
+
+async function callClaude(prompt) {
+  let lastError;
+  for (const model of MODELS) {
+    try {
+      return await callModel(model, prompt);
+    } catch (err) {
+      lastError = err;
+      if (!err.modelNotFound) throw err;
+      console.error(`Model ${model} is not available - update MODELS in fetch-recipe.js`);
+    }
+  }
+  throw lastError;
+}
+
+function callModel(model, prompt) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({
-      model: "claude-sonnet-4-5",
-      max_tokens: 1500,
+      model,
+      max_tokens: 4000,
+      thinking: { type: "disabled" }, // newer models "think" by default, which is slower and uses up max_tokens
       messages: [{ role: "user", content: prompt }]
     });
 
@@ -326,7 +345,13 @@ function callClaude(prompt) {
       res.on("end", () => {
         try {
           const parsed = JSON.parse(data);
-          const text = parsed?.content?.[0]?.text || "";
+          if (parsed?.error) {
+            console.error("Claude API error:", res.statusCode, JSON.stringify(parsed.error));
+            const err = new Error(`AI error (${res.statusCode}): ${parsed.error.message || parsed.error.type}`);
+            err.modelNotFound = res.statusCode === 404;
+            return reject(err);
+          }
+          const text = (parsed?.content || []).find(b => b.type === "text")?.text || "";
           if (!text) return reject(new Error("Empty AI response: " + JSON.stringify(parsed)));
           resolve(text);
         } catch (e) {
